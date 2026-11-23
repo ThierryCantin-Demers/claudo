@@ -221,6 +221,21 @@ pub fn jobs(machine: &str, status: &Status) -> Vec<Item> {
     jobs
 }
 
+/// A job's command as dibs shows it in a row: on one line, its first 200 bytes.
+pub fn brief(command: &str) -> String {
+    const ONE_LINE: usize = 200;
+    let mut line = command.replace(['\n', '\t'], " ");
+    if line.len() > ONE_LINE {
+        let mut end = ONE_LINE;
+        while !line.is_char_boundary(end) {
+            end -= 1;
+        }
+        line.truncate(end);
+        line.push_str(" …");
+    }
+    line
+}
+
 /// The running jobs on `gpu`.
 pub fn running_on<'a>(gpu: &GpuMetrics, jobs: &'a [Item]) -> Vec<&'a Item> {
     jobs.iter()
@@ -319,5 +334,14 @@ mod tests {
         let jobs = jobs("host-a", &status);
         assert_eq!(jobs[0].cmd, whole);
         assert_eq!(jobs[1].cmd, "cargo build");
+    }
+
+    #[test]
+    fn a_brief_command_is_one_line_cut_at_200_bytes() {
+        assert_eq!(brief("cargo build\n--release"), "cargo build --release");
+        let long = "é".repeat(150);
+        let cut = brief(&long);
+        assert!(cut.ends_with(" …"));
+        assert_eq!(cut.len(), 200 + " …".len());
     }
 }

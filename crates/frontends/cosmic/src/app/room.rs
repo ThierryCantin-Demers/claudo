@@ -1696,12 +1696,15 @@ fn job(it: &Item, selected: bool) -> Element<'static, Message> {
             .align_y(Alignment::Center)
             .into(),
         widget::flex_row(second).spacing(8).into(),
-        widget::text(it.cmd.clone())
-            .font(cosmic::font::mono())
-            .size(12.0)
-            .class(dim())
-            .wrapping(cosmic::iced::widget::text::Wrapping::WordOrGlyph)
-            .into(),
+        widget::text(match selected {
+            true => it.cmd.clone(),
+            false => claudo_room::machines::brief(&it.cmd),
+        })
+        .font(cosmic::font::mono())
+        .size(12.0)
+        .class(dim())
+        .wrapping(cosmic::iced::widget::text::Wrapping::WordOrGlyph)
+        .into(),
     ];
     if it.alarm && !selected {
         parts.push(

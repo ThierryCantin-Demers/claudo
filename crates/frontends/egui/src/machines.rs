@@ -458,7 +458,11 @@ impl Tile {
                         false => ui.weak(format!("waited {time}")),
                     };
                 });
-                ui.label(RichText::new(&it.cmd).monospace().small().weak());
+                let command = match selected {
+                    true => it.cmd.clone(),
+                    false => claudo_room::machines::brief(&it.cmd),
+                };
+                ui.label(RichText::new(command).monospace().small().weak());
                 // A note that warns keeps its line; the others wait for a hover.
                 if it.alarm && !selected {
                     ui.colored_label(ui.visuals().warn_fg_color, &it.note);
