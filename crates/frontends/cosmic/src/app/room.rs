@@ -1767,14 +1767,13 @@ fn job(it: &Item, selected: bool) -> Element<'static, Message> {
         widget::text(it.cmd.clone())
             .font(cosmic::font::mono())
             .size(12.0)
+            .wrapping(cosmic::iced::widget::text::Wrapping::WordOrGlyph)
             .into(),
     );
-    widget::tooltip(
-        card,
-        widget::Column::with_children(tip).spacing(4),
-        widget::tooltip::Position::Top,
-    )
-    .into()
+    let tip = widget::container(widget::Column::with_children(tip).spacing(4))
+        .max_width(560.0)
+        .padding(8);
+    widget::tooltip(card, tip, widget::tooltip::Position::Top).into()
 }
 
 fn detail(it: &Item) -> Vec<Element<'static, Message>> {

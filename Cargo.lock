@@ -1203,6 +1203,7 @@ dependencies = [
  "claudo-protocol",
  "dibstop-view",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
