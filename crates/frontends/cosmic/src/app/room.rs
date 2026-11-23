@@ -955,7 +955,7 @@ impl Room {
         let jobs = machine
             .status
             .as_ref()
-            .map(|status| Item::all(&machine.name, status))
+            .map(|status| claudo_room::machines::jobs(&machine.name, status))
             .unwrap_or_default();
         match &machine.status {
             Some(status) => {
@@ -1756,15 +1756,25 @@ fn job(it: &Item, selected: bool) -> Element<'static, Message> {
     }));
     let pressed = Message::Room(RoomMessage::Select(it.machine.clone(), it.pid));
     let card = widget::mouse_area(card).on_press(pressed);
-    match it.note.is_empty() || it.alarm || selected {
-        true => card.into(),
-        false => widget::tooltip(
-            card,
-            widget::text(it.note.clone()),
-            widget::tooltip::Position::Top,
-        )
-        .into(),
+    if selected {
+        return card.into();
     }
+    let mut tip: Vec<Element<Message>> = Vec::new();
+    if !it.note.is_empty() && !it.alarm {
+        tip.push(widget::text(it.note.clone()).into());
+    }
+    tip.push(
+        widget::text(it.cmd.clone())
+            .font(cosmic::font::mono())
+            .size(12.0)
+            .into(),
+    );
+    widget::tooltip(
+        card,
+        widget::Column::with_children(tip).spacing(4),
+        widget::tooltip::Position::Top,
+    )
+    .into()
 }
 
 fn detail(it: &Item) -> Vec<Element<'static, Message>> {

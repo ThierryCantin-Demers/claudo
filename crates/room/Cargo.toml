@@ -9,3 +9,6 @@ license.workspace = true
 claudo-protocol.workspace = true
 dibstop-view.workspace = true
 serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

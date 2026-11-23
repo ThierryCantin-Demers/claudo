@@ -198,6 +198,29 @@ pub fn size(bytes: u64) -> String {
     }
 }
 
+/// A machine's jobs, each with the whole command where dibs cut `cmd` to one line.
+pub fn jobs(machine: &str, status: &Status) -> Vec<Item> {
+    let mut jobs = Item::all(machine, status);
+    for it in &mut jobs {
+        let whole = match it.holding {
+            true => status
+                .holders
+                .iter()
+                .find(|h| h.pid == it.pid)
+                .and_then(|h| h.command.as_ref()),
+            false => status
+                .queue
+                .iter()
+                .find(|q| q.pid == it.pid)
+                .and_then(|q| q.command.as_ref()),
+        };
+        if let Some(whole) = whole {
+            it.cmd = whole.clone();
+        }
+    }
+    jobs
+}
+
 /// The running jobs on `gpu`.
 pub fn running_on<'a>(gpu: &GpuMetrics, jobs: &'a [Item]) -> Vec<&'a Item> {
     jobs.iter()
@@ -275,4 +298,26 @@ pub fn percent(share: f32) -> String {
 pub fn gib(used: u64, total: u64) -> String {
     let gib = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
     format!("{:.1}/{:.1} GiB", gib(used), gib(total))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_job_dibs_cut_short_shows_its_whole_command() {
+        let whole = format!(
+            "cargo bench --bench widgets -- {}",
+            "--sizes 1,2,3 ".repeat(20)
+        );
+        let status: Status = serde_json::from_str(&format!(
+            r#"{{"t":0,"state":"shared","cores":8,"load":0,"caches":[],"clones":[],
+                "holders":[{{"mode":"bench","pid":7,"label":"widgets-bench","agent":"tuner","cmd":"cargo bench …","command":"{whole}","started":0,"elapsed":5,"cpu":0}}],
+                "queue":[{{"position":1,"mode":"shared","pid":9,"label":"widgets-build","agent":"tuner","cmd":"cargo build","arrived":0,"waiting":3}}]}}"#
+        ))
+        .unwrap();
+        let jobs = jobs("host-a", &status);
+        assert_eq!(jobs[0].cmd, whole);
+        assert_eq!(jobs[1].cmd, "cargo build");
+    }
 }

@@ -1888,7 +1888,7 @@ dependencies = [
 [[package]]
 name = "dibs-format"
 version = "0.1.0"
-source = "git+https://github.com/ThierryCantin-Demers/dibs?branch=master#bdd671b10fbfb39d498bb5517cada1c73917c94c"
+source = "git+https://github.com/ThierryCantin-Demers/dibs?branch=master#7ce4500ee05004d6a97871dd57c6b24e423dd738"
 dependencies = [
  "libc",
  "serde",
@@ -1898,7 +1898,7 @@ dependencies = [
 [[package]]
 name = "dibstop-view"
 version = "0.1.0"
-source = "git+https://github.com/ThierryCantin-Demers/dibs?branch=master#bdd671b10fbfb39d498bb5517cada1c73917c94c"
+source = "git+https://github.com/ThierryCantin-Demers/dibs?branch=master#7ce4500ee05004d6a97871dd57c6b24e423dd738"
 dependencies = [
  "dibs-format",
  "egui",

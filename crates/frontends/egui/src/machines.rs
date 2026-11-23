@@ -293,7 +293,7 @@ impl Tile {
         let jobs = machine
             .status
             .as_ref()
-            .map(|status| Item::all(name, status))
+            .map(|status| claudo_room::machines::jobs(name, status))
             .unwrap_or_default();
         let mut asked = keys.then(|| self.keys(ui, name, &jobs)).flatten();
         asked = asked.or(self.header(ui, machine));
@@ -472,9 +472,14 @@ impl Tile {
             ui.painter().rect_filled(stripe, 2.0, mode);
         }
         let response = card.response.interact(egui::Sense::click());
-        let response = match it.note.is_empty() || it.alarm || selected {
+        let response = match selected {
             true => response,
-            false => response.on_hover_text(&it.note),
+            false => response.on_hover_ui(|ui| {
+                if !it.note.is_empty() && !it.alarm {
+                    ui.label(&it.note);
+                }
+                ui.label(RichText::new(&it.cmd).monospace().small());
+            }),
         };
         if response.clicked() {
             self.selected = (!selected).then_some(it.pid);
