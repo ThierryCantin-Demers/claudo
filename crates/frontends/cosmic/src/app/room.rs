@@ -1696,6 +1696,12 @@ fn job(it: &Item, selected: bool) -> Element<'static, Message> {
             .align_y(Alignment::Center)
             .into(),
         widget::flex_row(second).spacing(8).into(),
+        widget::text(it.cmd.clone())
+            .font(cosmic::font::mono())
+            .size(12.0)
+            .class(dim())
+            .wrapping(cosmic::iced::widget::text::Wrapping::WordOrGlyph)
+            .into(),
     ];
     if it.alarm && !selected {
         parts.push(
@@ -1756,33 +1762,19 @@ fn job(it: &Item, selected: bool) -> Element<'static, Message> {
     }));
     let pressed = Message::Room(RoomMessage::Select(it.machine.clone(), it.pid));
     let card = widget::mouse_area(card).on_press(pressed);
-    if selected {
-        return card.into();
+    match it.note.is_empty() || it.alarm || selected {
+        true => card.into(),
+        false => widget::tooltip(
+            card,
+            widget::text(it.note.clone()),
+            widget::tooltip::Position::Top,
+        )
+        .into(),
     }
-    let mut tip: Vec<Element<Message>> = Vec::new();
-    if !it.note.is_empty() && !it.alarm {
-        tip.push(widget::text(it.note.clone()).into());
-    }
-    tip.push(
-        widget::text(it.cmd.clone())
-            .font(cosmic::font::mono())
-            .size(12.0)
-            .wrapping(cosmic::iced::widget::text::Wrapping::WordOrGlyph)
-            .into(),
-    );
-    let tip = widget::container(widget::Column::with_children(tip).spacing(4))
-        .max_width(560.0)
-        .padding(8);
-    widget::tooltip(card, tip, widget::tooltip::Position::Top).into()
 }
 
 fn detail(it: &Item) -> Vec<Element<'static, Message>> {
-    let mut parts: Vec<Element<Message>> = vec![
-        widget::text(it.cmd.clone())
-            .font(cosmic::font::mono())
-            .size(12.0)
-            .into(),
-    ];
+    let mut parts: Vec<Element<Message>> = Vec::new();
     let mut facts: Vec<Element<Message>> =
         vec![widget::text(format!("pid {}", it.pid)).class(dim()).into()];
     if let Some(cpu) = it.cpu {

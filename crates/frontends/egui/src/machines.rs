@@ -458,6 +458,7 @@ impl Tile {
                         false => ui.weak(format!("waited {time}")),
                     };
                 });
+                ui.label(RichText::new(&it.cmd).monospace().small().weak());
                 // A note that warns keeps its line; the others wait for a hover.
                 if it.alarm && !selected {
                     ui.colored_label(ui.visuals().warn_fg_color, &it.note);
@@ -472,14 +473,9 @@ impl Tile {
             ui.painter().rect_filled(stripe, 2.0, mode);
         }
         let response = card.response.interact(egui::Sense::click());
-        let response = match selected {
+        let response = match it.note.is_empty() || it.alarm || selected {
             true => response,
-            false => response.on_hover_ui(|ui| {
-                if !it.note.is_empty() && !it.alarm {
-                    ui.label(&it.note);
-                }
-                ui.label(RichText::new(&it.cmd).monospace().small());
-            }),
+            false => response.on_hover_text(&it.note),
         };
         if response.clicked() {
             self.selected = (!selected).then_some(it.pid);
@@ -490,7 +486,6 @@ impl Tile {
     fn detail(&mut self, ui: &mut Ui, it: &Item) -> Option<Action> {
         let mut asked = None;
         ui.add_space(2.0);
-        ui.label(RichText::new(&it.cmd).monospace().small());
         ui.horizontal_wrapped(|ui| {
             ui.weak(format!("pid {}", it.pid));
             if let Some(cpu) = it.cpu {
