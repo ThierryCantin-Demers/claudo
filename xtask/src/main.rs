@@ -340,6 +340,8 @@ fn install_daemon(others: &[String], no_dibs: bool) -> Result<(), String> {
         .iter()
         .map(|variable| format!("Environment={}\n", unit_word(variable)))
         .collect();
+    // A restart must not take an ssh master its dibs calls started: every agent's session to
+    // that machine goes through it.
     let service = format!(
         "[Unit]\n\
          Description=claudo's control room and web page\n\
@@ -348,6 +350,7 @@ fn install_daemon(others: &[String], no_dibs: bool) -> Result<(), String> {
          ExecStart={bin}\n\
          {environment}\
          Restart=on-failure\n\
+         KillMode=process\n\
          \n\
          [Install]\n\
          WantedBy=default.target\n",
@@ -421,6 +424,7 @@ fn install_team(name: Option<&str>, machines: Option<String>) -> Result<(), Stri
         .iter()
         .map(|variable| format!("Environment={}\n", unit_word(variable)))
         .collect();
+    // As the daemon's: an ssh master its dibs calls started outlives a restart.
     let service = format!(
         "[Unit]\n\
          Description=claudo's team page: the shared machines and the benchmarks\n\
@@ -429,6 +433,7 @@ fn install_team(name: Option<&str>, machines: Option<String>) -> Result<(), Stri
          ExecStart={bin} --team\n\
          {environment}\
          Restart=on-failure\n\
+         KillMode=process\n\
          \n\
          [Install]\n\
          WantedBy=default.target\n",
