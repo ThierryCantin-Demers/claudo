@@ -15,8 +15,8 @@ use claudo_room::agents::{
     state, state_tint,
 };
 use claudo_room::machines::{
-    Arrangement, Cards, History, KEPT, Show, card_name, filled, gib, heat, held_by, level, memory,
-    percent, running_on,
+    Arrangement, Cards, History, KEPT, SHARED, Show, card_name, filled, gib, heat, held_by, level,
+    memory, percent, running_on,
 };
 use claudo_transport::connect_room;
 use cosmic::iced::widget::canvas::{self, Frame, Path};
@@ -1627,7 +1627,7 @@ fn job(it: &Item, selected: bool) -> Element<'static, Message> {
     let hue = super::room_map::rgb(room_agents::agent_colour(&it.agent));
     let mode = match it.mode {
         Mode::Bench => danger(),
-        _ => warning(),
+        _ => rgb(SHARED),
     };
     let mut first: Vec<Element<Message>> = vec![
         widget::text(it.mode.to_string())

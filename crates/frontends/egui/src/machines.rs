@@ -405,7 +405,10 @@ impl Tile {
         let hue = Color32::from_rgb(r, g, b);
         let mode = match it.mode {
             Mode::Bench => ui.visuals().error_fg_color,
-            _ => ui.visuals().warn_fg_color,
+            _ => {
+                let [r, g, b] = claudo_room::machines::SHARED;
+                Color32::from_rgb(r, g, b)
+            }
         };
         let fill = match (selected, it.holding) {
             (true, _) => ui.visuals().selection.bg_fill.gamma_multiply(0.35),

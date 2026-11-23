@@ -247,6 +247,9 @@ pub fn held_by(reason: &str) -> Option<(&'static str, bool)> {
     }
 }
 
+/// A job that leaves room for others: blue, so it never reads as a benchmark's red.
+pub const SHARED: [u8; 3] = [95, 155, 235];
+
 /// btop's ramp, as RGB: green when low, yellow halfway, red when full.
 pub fn level(share: f32) -> [u8; 3] {
     const GREEN: [f32; 3] = [70.0, 190.0, 100.0];
