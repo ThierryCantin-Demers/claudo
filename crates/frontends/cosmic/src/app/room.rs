@@ -15,8 +15,8 @@ use claudo_room::agents::{
     state, state_tint,
 };
 use claudo_room::machines::{
-    Arrangement, Cards, History, KEPT, SHARED, Show, card_name, filled, gib, heat, held_by, level,
-    memory, percent, running_on,
+    Arrangement, Cards, History, KEPT, Priority, SHARED, Show, card_name, filled, gib, heat,
+    held_by, level, memory, percent, running_on,
 };
 use claudo_transport::connect_room;
 use cosmic::iced::widget::canvas::{self, Frame, Path};
@@ -969,7 +969,8 @@ impl Room {
                     zoom,
                 ));
                 parts.push(widget::divider::horizontal::default().into());
-                parts.push(self.jobs(&machine.name, jobs));
+                let priorities = claudo_room::machines::priorities(status);
+                parts.push(self.jobs(&machine.name, jobs, &priorities));
             }
             None => {
                 if let Some(trouble) = &machine.trouble {
@@ -989,7 +990,12 @@ impl Room {
             .into()
     }
 
-    fn jobs(&self, machine: &str, jobs: Vec<Item>) -> Element<'_, Message> {
+    fn jobs(
+        &self,
+        machine: &str,
+        jobs: Vec<Item>,
+        priorities: &HashMap<u32, Priority>,
+    ) -> Element<'_, Message> {
         if jobs.is_empty() {
             return widget::text("nothing holding it, nothing queued")
                 .class(cosmic::theme::Text::Color(green()))
@@ -1011,7 +1017,8 @@ impl Room {
             });
             for it in group {
                 let selected = self.selected.get(machine) == Some(&it.pid);
-                parts.push(job(it, selected));
+                let priority = priorities.get(&it.pid).unwrap_or(&Priority::Normal);
+                parts.push(job(it, priority, selected));
             }
         }
         widget::Column::with_children(parts).spacing(6).into()
@@ -1623,9 +1630,10 @@ fn throttles<'a>(gpu: &GpuMetrics) -> Vec<Element<'a, Message>> {
 
 /// One job on a line that wraps: how it holds the machine, its label, who, on which card,
 /// how far along and for how long; selected, what it runs and what can be done about it.
-fn job(it: &Item, selected: bool) -> Element<'static, Message> {
+fn job(it: &Item, priority: &Priority, selected: bool) -> Element<'static, Message> {
     let hue = super::room_map::rgb(room_agents::agent_colour(&it.agent));
     let mode = match it.mode {
+        _ if *priority == Priority::Low => dim_color(),
         Mode::Bench => danger(),
         _ => rgb(SHARED),
     };
@@ -1635,6 +1643,19 @@ fn job(it: &Item, selected: bool) -> Element<'static, Message> {
             .class(cosmic::theme::Text::Color(mode))
             .into(),
     ];
+    if let Some(word) = priority.word() {
+        let colour = match priority {
+            Priority::Urgent(_) => danger(),
+            Priority::Parked => warning(),
+            _ => dim_color(),
+        };
+        first.push(
+            widget::text(word)
+                .font(cosmic::font::bold())
+                .class(cosmic::theme::Text::Color(colour))
+                .into(),
+        );
+    }
     if it.holding && it.slot != "HOLDING" {
         first.push(
             widget::text(it.slot.to_lowercase())
@@ -1714,11 +1735,19 @@ fn job(it: &Item, selected: bool) -> Element<'static, Message> {
         );
     }
     if selected {
+        if let Priority::Urgent(why) = priority {
+            parts.push(
+                widget::text(format!("urgent: {why}"))
+                    .class(cosmic::theme::Text::Color(danger()))
+                    .into(),
+            );
+        }
         parts.extend(detail(it));
     }
     // The stripe says how it holds the machine, or that it waits.
     let stripe = if it.holding { mode } else { dim_color() };
     let running = it.holding;
+    let urgent = matches!(priority, Priority::Urgent(_)).then(danger);
     let card = widget::container(
         widget::Row::with_children(vec![
             widget::container(widget::space::horizontal())
@@ -1758,7 +1787,8 @@ fn job(it: &Item, selected: bool) -> Element<'static, Message> {
             background: Some(fill.into()),
             border: cosmic::iced::Border {
                 radius: 6.0.into(),
-                ..Default::default()
+                width: if urgent.is_some() { 1.0 } else { 0.0 },
+                color: urgent.unwrap_or(Color::TRANSPARENT),
             },
             ..Default::default()
         }

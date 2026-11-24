@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use claudo_protocol::{Command, DIBS_POLL, DibsMachine, DibsWatch};
+use claudo_room::machines::Priority;
 use dibstop_view::action::Action;
 use dibstop_view::dibs_format::{Label, Mode, Span};
 use dibstop_view::item::{Item, Progress as _};
@@ -301,7 +302,8 @@ impl Tile {
             Some(status) => {
                 meters::ui(ui, show, status, history, &jobs);
                 ui.separator();
-                asked = asked.take().or(self.jobs(ui, &jobs));
+                let priorities = claudo_room::machines::priorities(status);
+                asked = asked.take().or(self.jobs(ui, &jobs, &priorities));
             }
             None => {
                 if let Some(trouble) = &machine.trouble {
@@ -370,7 +372,12 @@ impl Tile {
         asked
     }
 
-    fn jobs(&mut self, ui: &mut Ui, jobs: &[Item]) -> Option<Action> {
+    fn jobs(
+        &mut self,
+        ui: &mut Ui,
+        jobs: &[Item],
+        priorities: &HashMap<u32, Priority>,
+    ) -> Option<Action> {
         if jobs.is_empty() {
             ui.colored_label(green(ui), "nothing holding it, nothing queued");
             return None;
@@ -389,7 +396,8 @@ impl Tile {
             };
             ui.label(heading);
             for it in group {
-                asked = asked.or(self.card(ui, it));
+                let priority = priorities.get(&it.pid).unwrap_or(&Priority::Normal);
+                asked = asked.or(self.card(ui, it, priority));
                 ui.add_space(3.0);
             }
             ui.add_space(4.0);
@@ -399,11 +407,12 @@ impl Tile {
 
     /// One job: how it holds the machine, its label and for how long, who and on which card,
     /// and its note; selected, what it runs and what can be done about it.
-    fn card(&mut self, ui: &mut Ui, it: &Item) -> Option<Action> {
+    fn card(&mut self, ui: &mut Ui, it: &Item, priority: &Priority) -> Option<Action> {
         let selected = self.selected == Some(it.pid);
         let [r, g, b] = claudo_room::agents::agent_colour(&it.agent);
         let hue = Color32::from_rgb(r, g, b);
         let mode = match it.mode {
+            _ if *priority == Priority::Low => ui.visuals().weak_text_color(),
             Mode::Bench => ui.visuals().error_fg_color,
             _ => {
                 let [r, g, b] = claudo_room::machines::SHARED;
@@ -416,8 +425,13 @@ impl Tile {
             (false, false) => ui.visuals().faint_bg_color,
         };
         let mut asked = None;
+        let stroke = match priority {
+            Priority::Urgent(_) => egui::Stroke::new(1.0, ui.visuals().error_fg_color),
+            _ => egui::Stroke::NONE,
+        };
         let card = egui::Frame::new()
             .fill(fill)
+            .stroke(stroke)
             .corner_radius(4.0)
             .inner_margin(egui::Margin {
                 left: 8,
@@ -430,6 +444,14 @@ impl Tile {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     ui.label(RichText::new(it.mode.to_string()).color(mode).strong());
+                    if let Some(word) = priority.word() {
+                        let colour = match priority {
+                            Priority::Urgent(_) => ui.visuals().error_fg_color,
+                            Priority::Parked => ui.visuals().warn_fg_color,
+                            _ => ui.visuals().weak_text_color(),
+                        };
+                        ui.label(RichText::new(word).color(colour).strong());
+                    }
                     if it.holding && it.slot != "HOLDING" {
                         let frozen = it.slot.to_lowercase();
                         ui.label(RichText::new(frozen).color(ui.visuals().warn_fg_color));
@@ -468,6 +490,9 @@ impl Tile {
                     ui.colored_label(ui.visuals().warn_fg_color, &it.note);
                 }
                 if selected {
+                    if let Priority::Urgent(why) = priority {
+                        ui.colored_label(ui.visuals().error_fg_color, format!("urgent: {why}"));
+                    }
                     asked = self.detail(ui, it);
                 }
             });

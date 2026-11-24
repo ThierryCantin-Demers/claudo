@@ -221,6 +221,49 @@ pub fn jobs(machine: &str, status: &Status) -> Vec<Item> {
     jobs
 }
 
+/// Where a job stands beside the machine's other work, past what its lock says.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Priority {
+    #[default]
+    Normal,
+    /// `--urgent`, and why: it has the machine to itself, the shared jobs parked.
+    Urgent(String),
+    /// Parked for an urgent job, to run again from the start after it.
+    Parked,
+    /// `--low-priority`: it starts only once nothing else runs or waits.
+    Low,
+}
+
+impl Priority {
+    /// The word its card carries beside its mode; normal work carries none.
+    pub fn word(&self) -> Option<&'static str> {
+        match self {
+            Priority::Normal => None,
+            Priority::Urgent(_) => Some("urgent"),
+            Priority::Parked => Some("parked"),
+            Priority::Low => Some("low priority"),
+        }
+    }
+}
+
+/// Each job's priority by pid, normal work left out.
+pub fn priorities(status: &Status) -> HashMap<u32, Priority> {
+    let holding = status
+        .holders
+        .iter()
+        .filter_map(|h| match (&h.urgent, &h.parked) {
+            (Some(why), _) => Some((h.pid, Priority::Urgent(why.clone()))),
+            (None, Some(_)) => Some((h.pid, Priority::Parked)),
+            (None, None) => None,
+        });
+    let waiting = status
+        .queue
+        .iter()
+        .filter(|q| q.low_priority)
+        .map(|q| (q.pid, Priority::Low));
+    holding.chain(waiting).collect()
+}
+
 /// A job's command as dibs shows it in a row: on one line, its first 200 bytes.
 pub fn brief(command: &str) -> String {
     const ONE_LINE: usize = 200;
@@ -343,5 +386,23 @@ mod tests {
         let cut = brief(&long);
         assert!(cut.ends_with(" …"));
         assert_eq!(cut.len(), 200 + " …".len());
+    }
+
+    #[test]
+    fn urgent_parked_and_low_priority_jobs_are_told_apart() {
+        let status: Status = serde_json::from_str(
+            r#"{"t":0,"state":"bench","cores":8,"load":0,"caches":[],"clones":[],
+                "holders":[
+                    {"mode":"bench","pid":7,"label":"widgets-bench","agent":"tuner","cmd":"cargo bench","started":0,"elapsed":5,"cpu":0,"urgent":"release numbers"},
+                    {"mode":"shared","pid":8,"label":"widgets-build","agent":"builder","cmd":"cargo build","started":0,"elapsed":5,"cpu":0,"parked":"20261124-7"},
+                    {"mode":"shared","pid":9,"label":"widgets-test","agent":"builder","cmd":"cargo test","started":0,"elapsed":5,"cpu":0}],
+                "queue":[{"position":1,"mode":"shared","pid":10,"label":"widgets-docs","agent":"writer","cmd":"cargo doc","arrived":0,"waiting":3,"low_priority":true}]}"#,
+        )
+        .unwrap();
+        let priorities = priorities(&status);
+        assert_eq!(priorities[&7], Priority::Urgent("release numbers".into()));
+        assert_eq!(priorities[&8], Priority::Parked);
+        assert!(!priorities.contains_key(&9));
+        assert_eq!(priorities[&10], Priority::Low);
     }
 }
