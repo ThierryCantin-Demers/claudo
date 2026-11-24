@@ -1688,6 +1688,9 @@ fn job(it: &Item, priority: &Priority, selected: bool) -> Element<'static, Messa
             .class(cosmic::theme::Text::Color(hue))
             .into(),
     ];
+    if let Some(user) = &it.user {
+        second.push(widget::text(format!("({user})")).class(dim()).into());
+    }
     if let Some(device) = &it.device {
         second.push(
             widget::text(device.as_str().to_string())

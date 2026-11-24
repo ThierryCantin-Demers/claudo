@@ -461,6 +461,9 @@ impl Tile {
                     }
                     ui.label(RichText::new(it.label.as_str()).color(hue).strong());
                     ui.label(RichText::new(&it.agent).color(hue));
+                    if let Some(user) = &it.user {
+                        ui.weak(format!("({user})"));
+                    }
                     if let Some(device) = &it.device {
                         let card =
                             RichText::new(device.as_str()).color(Color32::from_rgb(200, 110, 200));
