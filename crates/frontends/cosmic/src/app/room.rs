@@ -248,7 +248,7 @@ impl Room {
                 }
             }
             RoomMessage::Ask(machine, call, label) => {
-                self.busy = Some(Action::new(machine.clone(), call, &label).doing);
+                self.busy = Some(Action::new(machine.clone(), call.clone(), &label).doing);
                 self.send(Command::Dibs {
                     machine,
                     call,
