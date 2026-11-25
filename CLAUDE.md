@@ -575,11 +575,14 @@ wrote it.
   when the person last wrote to it (`cli::from_person`: `origin.kind` `human` on a user
   line or a queued command), read from the end of transcripts changed in the last 12 hours,
   and `prs`, the open pull requests it opened. Those are the links in the results of the
-  shell calls that ran `gh pr create` (a script that only names it does not count), read
-  once from each transcript's start and then from where the last read stopped, kept to the
-  open ones the person authored, with each one's CI on its last commit (`checks`), from one
-  GraphQL search (`core/src/github.rs`, every 3 minutes; `gh search prs` cannot give the
-  checks). A run's node carries its `provider` from its `meta.json`, and so do its
+  shell calls that ran `gh pr create` (a script that only names it does not count), and
+  those whose branch its `git push` or `gh pr create --head` named or a push printed, since
+  `gh pr create` can fail after GitHub opened the PR. Each is read once from each
+  transcript's start and then from where the last read stopped, and kept to the open ones
+  the person authored, with each one's CI on its last commit (`checks`), from one GraphQL
+  search (`core/src/github.rs`, every 3 minutes; `gh search prs` cannot give the checks).
+  That search's whole list also goes to the pages (`ServerEvent::PullRequests`), whose
+  list of pull requests shows each, with no agent when none here opened it. A run's node carries its `provider` from its `meta.json`, and so do its
   sub-agents. The same collector feeds the room each Claude subagent running now
   (`subagent:<id>` under `session:<id>`, a regular feed, since a note collector only adds to
   nodes): one from `<session>/subagents/agent-<id>.meta.json` whose transcript changed in the

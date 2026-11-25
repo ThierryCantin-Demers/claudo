@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 /// Bumped on any breaking change, such as a new `Command` or `ServerEvent` an older build
 /// cannot read. The backend sends it first, in `Hello`.
-pub const PROTOCOL_VERSION: u32 = 7;
+pub const PROTOCOL_VERSION: u32 = 8;
 
 pub type ConversationId = String;
 pub type SessionId = String;
@@ -582,6 +582,11 @@ pub struct PullRequest {
     /// Its CI on its last commit; None when it has no checks.
     #[serde(default)]
     pub checks: Option<Checks>,
+    /// The branch it merges, and the `owner/name` that holds it, which a fork makes another.
+    #[serde(default)]
+    pub head: String,
+    #[serde(default)]
+    pub head_repo: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -945,6 +950,8 @@ pub enum ServerEvent {
     Benchmarks(Vec<Benchmark>),
     /// The messages the person sends agents often, each time they change.
     QuickPrompts(Vec<QuickPrompt>),
+    /// Every open pull request the person authored, each time GitHub says something new.
+    PullRequests(Vec<PullRequest>),
     /// This page is for looking only, as a team daemon serves it: it shows the machines and
     /// sends nothing.
     LookOnly,

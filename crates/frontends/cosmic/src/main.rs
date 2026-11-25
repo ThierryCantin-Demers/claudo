@@ -2395,6 +2395,7 @@ mod app {
                 | ServerEvent::DibsWatch(_)
                 | ServerEvent::Benchmarks(_)
                 | ServerEvent::QuickPrompts(_)
+                | ServerEvent::PullRequests(_)
                 | ServerEvent::LookOnly
                 | ServerEvent::DibsAnswer { .. } => {}
                 ServerEvent::Hello { version } => {
@@ -5104,7 +5105,9 @@ mod app {
                     if !self.modifiers.shift() {
                         return self.update(Message::Link(link));
                     }
-                    self.room.update(room::RoomMessage::Focus(agent));
+                    if let Some(agent) = agent {
+                        self.room.update(room::RoomMessage::Focus(agent));
+                    }
                 }
                 Message::Room(room::RoomMessage::StartSplit(handle)) => {
                     let start = self.room.split(handle);

@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use claudo_protocol::{Checks, PullRequest};
+
+use crate::room::Feed;
 use serde_json::Value;
 
 /// The open pull requests the person authored, with each one's CI on its last commit, a
@@ -15,6 +17,7 @@ const OPEN: &str = "query($endCursor: String) { search(query: \
     \"is:pr is:open author:@me archived:false\", type: ISSUE, first: 100, \
     after: $endCursor) { pageInfo { hasNextPage endCursor } \
     nodes { ... on PullRequest { number title url isDraft repository { nameWithOwner } \
+    headRefName headRepository { nameWithOwner } \
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } }";
 
 /// How long GitHub is given to answer.
@@ -28,14 +31,17 @@ const POLL: Duration = Duration::from_secs(3 * 60);
 pub struct Open(Arc<Mutex<HashMap<String, PullRequest>>>);
 
 impl Open {
-    /// Asks GitHub every `POLL` for as long as the process runs.
-    pub fn watch() -> Self {
+    /// Asks GitHub every `POLL` for as long as the process runs, and tells `feed` the list.
+    pub fn watch(feed: Feed) -> Self {
         let open = Open::default();
         let asked = open.clone();
         std::thread::spawn(move || {
             loop {
                 // A failed look keeps what the last one said.
                 if let Some(now_open) = open_pull_requests() {
+                    let mut list: Vec<PullRequest> = now_open.values().cloned().collect();
+                    list.sort_by(|a, b| (&a.repo, a.number).cmp(&(&b.repo, b.number)));
+                    feed.pull_requests(list);
                     *asked.0.lock().unwrap() = now_open;
                 }
                 std::thread::sleep(POLL);
@@ -106,6 +112,16 @@ fn pull_request(pr: &Value) -> Option<PullRequest> {
                 "PENDING" | "EXPECTED" => Some(Checks::Running),
                 _ => None,
             }),
+        head: pr
+            .get("headRefName")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        head_repo: pr
+            .pointer("/headRepository/nameWithOwner")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
     })
 }
 

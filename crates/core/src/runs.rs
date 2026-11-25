@@ -529,6 +529,8 @@ mod tests {
             repo: repo.to_string(),
             draft: false,
             checks: Some(claudo_protocol::Checks::Running),
+            head: String::new(),
+            head_repo: String::new(),
         };
         let open: HashMap<_, _> = [pr("acme/top", 8), pr("acme/other", 2)]
             .into_iter()

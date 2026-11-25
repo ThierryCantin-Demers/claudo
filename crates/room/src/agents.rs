@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 use std::f32::consts::PI;
 use std::ops::{Add, Div, Mul, Sub};
 
-use claudo_protocol::{Checks, Node, NodeId, NodeKind, NodeState, Provider, RoomEvent};
+use claudo_protocol::{
+    Checks, Node, NodeId, NodeKind, NodeState, Provider, PullRequest, RoomEvent,
+};
 
 /// A position or size on the map, in the map's own units before it is scaled to the screen.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -70,6 +72,8 @@ pub enum Tint {
 #[derive(Default)]
 pub struct Agents {
     pub nodes: BTreeMap<NodeId, Node>,
+    /// Every open pull request the person authored; None until the backend says.
+    pub authored: Option<Vec<PullRequest>>,
     since: BTreeMap<NodeId, (Option<NodeState>, Option<f64>)>,
     primed: bool,
 }
@@ -159,13 +163,30 @@ impl Agents {
             .any(|node| matches!(node.state, Some(NodeState::Working | NodeState::Blocked)))
     }
 
-    /// Every open pull request an agent here has, with the agent, by what it is about.
-    pub fn pull_requests(&self) -> Vec<(&Node, Shown<'_>)> {
-        let mut open: Vec<(&Node, Shown)> = self
+    /// Every open pull request the person authored or an agent here has, with the first agent
+    /// that has it, by what it is about.
+    pub fn pull_requests(&self) -> Vec<(Option<&Node>, Shown<'_>)> {
+        let had: Vec<(&Node, Shown)> = self
             .nodes
             .values()
             .flat_map(|node| open_prs(node).into_iter().map(move |pr| (node, pr)))
             .collect();
+        let agent = |link: &str| {
+            had.iter()
+                .find(|(_, pr)| pr.link == link)
+                .map(|(node, _)| *node)
+        };
+        let mut open: Vec<(Option<&Node>, Shown)> = self
+            .authored
+            .iter()
+            .flatten()
+            .map(|pr| (agent(&pr.url), shown(pr)))
+            .collect();
+        for (node, pr) in had {
+            if !open.iter().any(|(_, known)| known.link == pr.link) {
+                open.push((Some(node), pr));
+            }
+        }
         open.sort_by(|a, b| a.1.about.cmp(&b.1.about));
         open
     }
@@ -514,25 +535,23 @@ pub struct Shown<'a> {
     pub checks: Option<Checks>,
 }
 
+fn shown(pr: &PullRequest) -> Shown<'_> {
+    let draft = if pr.draft { " (draft)" } else { "" };
+    Shown {
+        number: number(&pr.url),
+        about: format!("{}#{}{draft}: {}", short(&pr.repo), pr.number, pr.title),
+        link: &pr.url,
+        checks: pr.checks,
+    }
+}
+
 fn number(link: &str) -> &str {
     link.rsplit('/').next().unwrap_or_default()
 }
 
 /// The open pull requests an agent opened, and the one its board note waits on.
 pub fn open_prs(node: &Node) -> Vec<Shown<'_>> {
-    let mut shown: Vec<Shown> = node
-        .prs
-        .iter()
-        .map(|pr| {
-            let draft = if pr.draft { " (draft)" } else { "" };
-            Shown {
-                number: number(&pr.url),
-                about: format!("{}#{}{draft}: {}", short(&pr.repo), pr.number, pr.title),
-                link: &pr.url,
-                checks: pr.checks,
-            }
-        })
-        .collect();
+    let mut shown: Vec<Shown> = node.prs.iter().map(shown).collect();
     if let Some(link) = node.note.as_ref().and_then(|note| note.pr.as_deref())
         && !shown.iter().any(|pr| pr.link == link)
     {
@@ -564,7 +583,7 @@ pub fn pull_requests(count: usize) -> String {
 }
 
 /// How many of `prs` have their CI failing and how many running, those there are.
-pub fn ci_counts(prs: &[(&Node, Shown)]) -> Vec<(Checks, usize)> {
+pub fn ci_counts(prs: &[(Option<&Node>, Shown)]) -> Vec<(Checks, usize)> {
     [Checks::Failing, Checks::Running]
         .into_iter()
         .map(|state| {
@@ -1171,6 +1190,45 @@ mod tests {
     }
 
     #[test]
+    fn every_pull_request_the_person_authored_is_listed_with_the_agent_that_has_it() {
+        let pr = |number: u64| claudo_protocol::PullRequest {
+            url: format!("https://example.com/acme/orchard/pull/{number}"),
+            number,
+            title: "t".into(),
+            repo: "acme/orchard".into(),
+            draft: false,
+            checks: None,
+            head: String::new(),
+            head_repo: String::new(),
+        };
+        let mut agents = Agents::default();
+        agents.nodes.insert(
+            "a".into(),
+            Node {
+                prs: vec![pr(1), pr(3)],
+                ..node("a", None, None)
+            },
+        );
+        let listed = |agents: &Agents| -> Vec<(u64, Option<String>)> {
+            agents
+                .pull_requests()
+                .iter()
+                .map(|(node, shown)| (shown.number.parse().unwrap(), node.map(|n| n.id.clone())))
+                .collect()
+        };
+        assert_eq!(
+            listed(&agents),
+            [(1, Some("a".into())), (3, Some("a".into()))]
+        );
+        agents.authored = Some(vec![pr(1), pr(2)]);
+        assert_eq!(
+            listed(&agents),
+            [(1, Some("a".into())), (2, None), (3, Some("a".into()))],
+            "2 no agent here opened, 3 an agent has though the person did not author it"
+        );
+    }
+
+    #[test]
     fn pull_requests_that_do_not_fit_beside_the_context_get_a_line_and_a_count() {
         let pr = |number: u64| claudo_protocol::PullRequest {
             url: format!("https://example.com/acme/orchard/pull/{number}"),
@@ -1179,6 +1237,8 @@ mod tests {
             repo: "acme/orchard".into(),
             draft: false,
             checks: None,
+            head: String::new(),
+            head_repo: String::new(),
         };
         let agent = |prs: Vec<claudo_protocol::PullRequest>| Node {
             context: Some(217_000),

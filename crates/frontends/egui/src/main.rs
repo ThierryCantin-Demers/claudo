@@ -658,6 +658,7 @@ impl ClaudoApp {
                 ServerEvent::DibsWatch(watch) => self.machines.watch = Some(watch),
                 ServerEvent::Benchmarks(list) => self.benchmarks.heard(list),
                 ServerEvent::QuickPrompts(prompts) => self.room.quick_prompts = prompts,
+                ServerEvent::PullRequests(prs) => self.room.authored(prs),
                 ServerEvent::LookOnly => {
                     self.look_only = true;
                     self.machines.look_only = true;

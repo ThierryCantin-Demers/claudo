@@ -38,6 +38,11 @@ pub struct Room {
 }
 
 impl Room {
+    /// Every open pull request the person authored.
+    pub fn authored(&mut self, prs: Vec<claudo_protocol::PullRequest>) {
+        self.agents.authored = Some(prs);
+    }
+
     pub fn apply(&mut self, event: RoomEvent) {
         if let Some(failed) = self.agents.apply(event) {
             self.failed = Some(failed);
@@ -146,9 +151,15 @@ impl Room {
             .show(ui, |ui| {
                 for (node, pr) in &open {
                     let (name, title) = pr.about.split_once(": ").unwrap_or((&pr.about, ""));
-                    pull_request(ui, name.to_string(), pr, &node.id, &mut sent);
+                    let id = node.map(|node| node.id.as_str());
+                    pull_request(ui, name.to_string(), pr, id, &mut sent);
                     ui.add(egui::Label::new(RichText::new(title).weak()).truncate());
                     ci(ui, pr.checks);
+                    let Some(node) = node else {
+                        ui.weak("no agent here");
+                        ui.end_row();
+                        continue;
+                    };
                     let agent = node.name.as_deref().unwrap_or("unnamed");
                     let label =
                         egui::Label::new(RichText::new(agent).color(rgb(agent_colour(agent))))
@@ -274,7 +285,7 @@ impl Room {
                 for pr in open_prs(&node) {
                     ui.horizontal(|ui| {
                         let label = format!("PR #{}", pr.number);
-                        pull_request(ui, label, &pr, &node.id, &mut self.sent);
+                        pull_request(ui, label, &pr, Some(&node.id), &mut self.sent);
                         ci(ui, pr.checks);
                     });
                 }
@@ -559,17 +570,20 @@ fn pull_request(
     ui: &mut egui::Ui,
     label: String,
     pr: &Shown,
-    agent: &str,
+    agent: Option<&str>,
     sent: &mut Vec<Command>,
 ) {
-    let hint = format!(
-        "{}\nShift-click to bring forward the agent that opened it",
-        pr.about
-    );
+    let hint = match agent {
+        Some(_) => format!(
+            "{}\nShift-click to bring forward the agent that opened it",
+            pr.about
+        ),
+        None => format!("{}\nNo agent here opened it", pr.about),
+    };
     if ui.link(label).on_hover_text(hint).clicked() {
-        match ui.input(|input| input.modifiers.shift) {
-            true => sent.push(focus(agent)),
-            false => ui.ctx().open_url(egui::OpenUrl::new_tab(pr.link)),
+        match (ui.input(|input| input.modifiers.shift), agent) {
+            (true, Some(agent)) => sent.push(focus(agent)),
+            _ => ui.ctx().open_url(egui::OpenUrl::new_tab(pr.link)),
         }
     }
 }

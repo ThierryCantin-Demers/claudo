@@ -142,7 +142,7 @@ pub enum RoomMessage {
     /// A pull request's link: opens it, or with Shift brings forward the agent that opened it.
     PullRequest {
         link: String,
-        agent: NodeId,
+        agent: Option<NodeId>,
     },
     Events(Vec<ServerEvent>),
     Select(String, u32),
@@ -329,7 +329,11 @@ impl Room {
             // The app sends `Focus` instead when Shift is held.
             RoomMessage::Agent(id) => self.picked = Some(id),
             // The app opens the link itself unless Shift is held.
-            RoomMessage::PullRequest { agent, .. } => self.act(agent, Act::Focus),
+            RoomMessage::PullRequest { agent, .. } => {
+                if let Some(agent) = agent {
+                    self.act(agent, Act::Focus);
+                }
+            }
             RoomMessage::Pick(id) => {
                 self.picked = (self.picked.as_ref() != Some(&id)).then_some(id);
             }
@@ -380,6 +384,7 @@ impl Room {
             }
             ServerEvent::DibsWatch(watch) => self.watch = Some(watch),
             ServerEvent::QuickPrompts(prompts) => self.quick_prompts = prompts,
+            ServerEvent::PullRequests(prs) => self.agents.authored = Some(prs),
             ServerEvent::DibsAnswer { title, body } => {
                 self.busy = None;
                 self.shown = Some((title, body));
@@ -866,7 +871,7 @@ impl Room {
             parts.push(pull_request(
                 format!("PR #{}", pr.number),
                 pr.link,
-                &node.id,
+                Some(&node.id),
             ));
         }
         if matches!(node.kind, Some(NodeKind::Agent(_))) {
@@ -1242,7 +1247,7 @@ fn legend<'a>() -> Element<'a, Message> {
 
 /// Each open pull request on a line: its number, its title, its CI and the agent that
 /// opened it.
-fn pull_request_table<'a>(prs: &[(&Node, room_agents::Shown)]) -> Element<'a, Message> {
+fn pull_request_table<'a>(prs: &[(Option<&Node>, room_agents::Shown)]) -> Element<'a, Message> {
     let lines = prs.iter().map(|(node, pr)| {
         let (name, title) = pr.about.split_once(": ").unwrap_or((&pr.about, ""));
         let ci: Element<Message> = match pr.checks.map(checks) {
@@ -1252,11 +1257,29 @@ fn pull_request_table<'a>(prs: &[(&Node, room_agents::Shown)]) -> Element<'a, Me
                 .into(),
             None => widget::space::horizontal().into(),
         };
-        let agent = node.name.clone().unwrap_or_else(|| "unnamed".into());
-        let colour = super::room_map::rgb(room_agents::agent_colour(&agent));
-        let id = node.id.clone();
+        let id = node.map(|node| node.id.as_str());
+        let agent: Element<Message> = match node {
+            Some(node) => {
+                let name = node.name.clone().unwrap_or_else(|| "unnamed".into());
+                let colour = super::room_map::rgb(room_agents::agent_colour(&name));
+                widget::mouse_area(
+                    widget::text(name)
+                        .size(13.0)
+                        .class(cosmic::theme::Text::Color(colour))
+                        .wrapping(text::Wrapping::None),
+                )
+                .interaction(cosmic::iced::mouse::Interaction::Pointer)
+                .on_press(Message::Room(RoomMessage::Agent(node.id.clone())))
+                .into()
+            }
+            None => widget::text("no agent here")
+                .size(13.0)
+                .class(dim())
+                .wrapping(text::Wrapping::None)
+                .into(),
+        };
         widget::row::with_children(vec![
-            widget::container(pull_request(name.to_string(), pr.link, &node.id))
+            widget::container(pull_request(name.to_string(), pr.link, id))
                 .width(Length::Fixed(200.0))
                 .into(),
             widget::container(
@@ -1269,19 +1292,10 @@ fn pull_request_table<'a>(prs: &[(&Node, room_agents::Shown)]) -> Element<'a, Me
             .clip(true)
             .into(),
             widget::container(ci).width(Length::Fixed(90.0)).into(),
-            widget::container(
-                widget::mouse_area(
-                    widget::text(agent)
-                        .size(13.0)
-                        .class(cosmic::theme::Text::Color(colour))
-                        .wrapping(text::Wrapping::None),
-                )
-                .interaction(cosmic::iced::mouse::Interaction::Pointer)
-                .on_press(Message::Room(RoomMessage::Agent(id))),
-            )
-            .width(Length::Fixed(260.0))
-            .clip(true)
-            .into(),
+            widget::container(agent)
+                .width(Length::Fixed(260.0))
+                .clip(true)
+                .into(),
         ])
         .spacing(12)
         .align_y(Alignment::Center)
@@ -1326,13 +1340,17 @@ fn zoom_buttons<'a>(side: Side, zoom: f32) -> Element<'a, Message> {
     .into()
 }
 
-fn pull_request<'a>(label: String, url: &str, agent: &str) -> Element<'a, Message> {
+fn pull_request<'a>(label: String, url: &str, agent: Option<&str>) -> Element<'a, Message> {
+    let hint = match agent {
+        Some(_) => "Shift-click to bring forward the agent that opened it",
+        None => "No agent here opened it",
+    };
     widget::tooltip(
         widget::button::link(label).on_press(Message::Room(RoomMessage::PullRequest {
             link: url.to_string(),
-            agent: agent.to_string(),
+            agent: agent.map(str::to_string),
         })),
-        widget::text("Shift-click to bring forward the agent that opened it").size(12.0),
+        widget::text(hint).size(12.0),
         widget::tooltip::Position::Bottom,
     )
     .into()

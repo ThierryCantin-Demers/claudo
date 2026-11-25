@@ -18,7 +18,7 @@ fn main() {
         .unwrap_or(30);
     let room = Arc::new(Mutex::new(Room::default()));
     claudo_core::herdr::spawn(Feed::new(room.clone(), "herdr"));
-    let open = claudo_core::github::Open::watch();
+    let open = claudo_core::github::Open::watch(Feed::new(room.clone(), "github"));
     claudo_core::runs::spawn(Feed::new(room.clone(), "runs"), open.clone());
     claudo_core::board::spawn(Feed::notes(room.clone(), "board"));
     claudo_core::dibs::spawn(Feed::new(room.clone(), "dibs"));

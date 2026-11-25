@@ -9,8 +9,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use claudo_protocol::{
-    Benchmark, DibsMachine, DibsWatch, Node, NodeId, NodeKind, NodeState, QuickPrompt, RoomEvent,
-    ServerEvent,
+    Benchmark, DibsMachine, DibsWatch, Node, NodeId, NodeKind, NodeState, PullRequest, QuickPrompt,
+    RoomEvent, ServerEvent,
 };
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -31,6 +31,8 @@ pub struct Room {
     dibs_watch: Option<DibsWatch>,
     benchmarks: Vec<Benchmark>,
     quick_prompts: Vec<QuickPrompt>,
+    /// None until GitHub first answers, so a page keeps to its agents' until then.
+    pull_requests: Option<Vec<PullRequest>>,
 }
 
 impl Room {
@@ -56,6 +58,17 @@ impl Room {
                 client,
                 ServerEvent::QuickPrompts(self.quick_prompts.clone()),
             );
+        }
+        if let Some(prs) = &self.pull_requests {
+            self.clients
+                .to(client, ServerEvent::PullRequests(prs.clone()));
+        }
+    }
+
+    fn set_pull_requests(&mut self, prs: Vec<PullRequest>) {
+        if self.pull_requests.as_ref() != Some(&prs) {
+            self.clients.send(ServerEvent::PullRequests(prs.clone()));
+            self.pull_requests = Some(prs);
         }
     }
 
@@ -280,6 +293,11 @@ impl Feed {
     /// The team's benchmarks as the last look found them.
     pub fn benchmarks(&self, benchmarks: Vec<Benchmark>) {
         self.room.lock().unwrap().set_benchmarks(benchmarks);
+    }
+
+    /// Every open pull request the person authored.
+    pub fn pull_requests(&self, prs: Vec<PullRequest>) {
+        self.room.lock().unwrap().set_pull_requests(prs);
     }
 
     /// The messages the person sends agents often.

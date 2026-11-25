@@ -165,7 +165,7 @@ async fn serve() {
 
     let hub = Hub::spawn();
     claudo_core::herdr::spawn(hub.feed("herdr"));
-    let open = claudo_core::github::Open::watch();
+    let open = claudo_core::github::Open::watch(hub.feed("github"));
     claudo_core::runs::spawn(hub.feed("runs"), open.clone());
     claudo_core::board::spawn(hub.notes("board"));
     // dibs says the same from every computer, so one whose daemon another shows can skip it.

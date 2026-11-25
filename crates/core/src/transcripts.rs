@@ -122,6 +122,11 @@ struct Opened {
     /// `gh pr create` calls whose result has not been read yet.
     calls: HashSet<String>,
     links: BTreeSet<String>,
+    /// `git push` and `gh pr create` calls whose result has not been read yet, with the
+    /// branches their command names.
+    pushes: HashMap<String, Vec<Head>>,
+    /// The branches the session pushed or opened a pull request from.
+    heads: BTreeSet<Head>,
     /// Agent calls whose subagent has not ended yet.
     agents: HashSet<String>,
     /// When each subagent ended, in Unix seconds, by its Agent call and by its task id.
@@ -148,13 +153,17 @@ impl Opened {
         self.offset += end as u64 + 1;
         for line in String::from_utf8_lossy(&bytes[..end]).lines() {
             // Parsing every line of a long transcript is slow; these are the only ones read.
-            if line.contains("gh pr create") {
+            if line.contains("gh pr create") || line.contains("git push") {
                 let Ok(line) = serde_json::from_str(line) else {
                     continue;
                 };
                 for (id, command) in crate::engine::cli::shell_calls(&line) {
-                    if runs_pr_create(&command) {
-                        self.calls.insert(id);
+                    let creates = runs(&command, "gh pr create");
+                    if creates {
+                        self.calls.insert(id.clone());
+                    }
+                    if creates || runs(&command, "git push") {
+                        self.pushes.insert(id, named_heads(&command));
                     }
                 }
             }
@@ -188,11 +197,16 @@ impl Opened {
                     }
                 }
             }
-            if !self.calls.is_empty() && line.contains("/pull/") {
+            let answers_push = || self.pushes.keys().any(|id| line.contains(id.as_str()));
+            if line.contains("tool_result") && answers_push() {
                 let Ok(line) = serde_json::from_str(line) else {
                     continue;
                 };
                 for (id, output) in crate::engine::cli::call_results(&line) {
+                    if let Some(named) = self.pushes.remove(&id) {
+                        self.heads.extend(named);
+                        self.heads.extend(pushed_heads(&output));
+                    }
                     if self.calls.remove(&id) {
                         self.links.extend(opened(&output));
                     }
@@ -254,12 +268,20 @@ impl Transcripts {
                 known.written = Some(written);
             }
             let tail = known.tail;
-            let prs: Vec<PullRequest> = known
-                .opened
+            let opened = &known.opened;
+            let mut prs: Vec<PullRequest> = opened
                 .links
                 .iter()
                 .filter_map(|link| open.get(link).cloned())
                 .collect();
+            let mut pushed: Vec<PullRequest> = open
+                .values()
+                .filter(|pr| !opened.links.contains(&pr.url))
+                .filter(|pr| opened.heads.iter().any(|head| head.matches(pr)))
+                .cloned()
+                .collect();
+            pushed.sort_by(|a, b| a.url.cmp(&b.url));
+            prs.extend(pushed);
             read.insert(path.clone(), known);
             let Some(session) = path
                 .file_stem()
@@ -410,16 +432,124 @@ fn opened(output: &str) -> Vec<String> {
     links
 }
 
-/// Whether a shell command runs `gh pr create`, rather than only mentioning it, as a
-/// script searching transcripts for it does.
-fn runs_pr_create(command: &str) -> bool {
+/// A branch a session pushed or opened a pull request from, with the `owner/name` it went to
+/// when the call said.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Head {
+    repo: Option<String>,
+    branch: String,
+}
+
+impl Head {
+    fn matches(&self, pr: &PullRequest) -> bool {
+        let same = |repo: &str| {
+            repo.eq_ignore_ascii_case(&pr.repo) || repo.eq_ignore_ascii_case(&pr.head_repo)
+        };
+        match &self.repo {
+            Some(repo) => same(repo) && self.branch == pr.head,
+            // Every repository has one of these, so the name alone says nothing.
+            None => self.branch == pr.head && !matches!(pr.head.as_str(), "main" | "master"),
+        }
+    }
+}
+
+/// The branches a `git push` or `gh pr create` command names: a push's refspecs, and the
+/// `--head` and `--repo` of a pull request.
+fn named_heads(command: &str) -> Vec<Head> {
+    let mut heads = Vec::new();
+    for part in command.split(['\n', ';', '&', '|']) {
+        let words: Vec<&str> = part
+            .split_whitespace()
+            .map(|word| word.trim_matches(['"', '\'']))
+            .collect();
+        if let Some(create) = words.windows(3).position(|w| w == ["gh", "pr", "create"]) {
+            heads.extend(pr_head(&words[create + 3..]));
+            continue;
+        }
+        let Some(push) = words.windows(2).position(|w| w == ["git", "push"]) else {
+            continue;
+        };
+        let positional = words[push + 2..]
+            .iter()
+            .filter(|word| !word.starts_with('-'));
+        for refspec in positional.skip(1) {
+            let branch = refspec.trim_start_matches('+');
+            let branch = branch.rsplit_once(':').map_or(branch, |(_, to)| to);
+            let branch = branch.trim_start_matches("refs/heads/");
+            if !branch.is_empty() && branch != "HEAD" && !branch.contains('$') {
+                heads.push(Head {
+                    repo: None,
+                    branch: branch.to_string(),
+                });
+            }
+        }
+    }
+    heads
+}
+
+/// The head a `gh pr create` names with `--head`, in the repository its `--repo` names.
+fn pr_head(args: &[&str]) -> Option<Head> {
+    let value = |long: &str, short: &str| {
+        args.iter().enumerate().find_map(|(at, arg)| {
+            if *arg == long || *arg == short {
+                return args.get(at + 1).copied();
+            }
+            arg.strip_prefix(long)?.strip_prefix('=')
+        })
+    };
+    let head = value("--head", "-H")?;
+    // `owner:branch` names a fork's branch.
+    let branch = head.rsplit_once(':').map_or(head, |(_, branch)| branch);
+    let repo = value("--repo", "-R").map(str::to_lowercase);
+    (!branch.is_empty() && !branch.contains('$')).then(|| Head {
+        repo,
+        branch: branch.to_string(),
+    })
+}
+
+/// The branches a `git push` printed it updated, in the repository its `To` line names.
+fn pushed_heads(output: &str) -> Vec<Head> {
+    let mut repo = None;
+    let mut heads = Vec::new();
+    for line in output.lines() {
+        let line = line.trim();
+        if let Some(remote) = line.strip_prefix("To ") {
+            repo = remote.split_once("github.com").map(|(_, path)| {
+                path.trim_start_matches([':', '/'])
+                    .trim_end_matches('/')
+                    .trim_end_matches(".git")
+                    .to_lowercase()
+            });
+        } else if let Some((_, to)) = line.split_once(" -> ")
+            && !line.starts_with('!')
+            && let Some(branch) = to.split_whitespace().next()
+        {
+            heads.push(Head {
+                repo: repo.clone(),
+                branch: branch.to_string(),
+            });
+        } else if let Some(rest) = line.strip_prefix("branch '")
+            && let Some((branch, _)) = rest.split_once("' set up to track")
+        {
+            heads.push(Head {
+                repo: repo.clone(),
+                branch: branch.to_string(),
+            });
+        }
+    }
+    heads
+}
+
+/// Whether a shell command runs `program`, rather than only mentioning it, as a script
+/// searching transcripts for it does.
+fn runs(command: &str, program: &str) -> bool {
     let command = &unquoted(command);
     let assignment = |word: &str| {
         word.split_once('=').is_some_and(|(name, _)| {
             !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
         })
     };
-    command.match_indices("gh pr create").any(|(at, found)| {
+    command.match_indices(program).any(|(at, found)| {
         let after = command[at + found.len()..].chars().next();
         if after.is_some_and(|c| !c.is_whitespace() && !";&|)`".contains(c)) {
             return false;
@@ -753,6 +883,8 @@ mod tests {
             title: "Fix".into(),
             repo: repo.into(),
             draft: false,
+            head: String::new(),
+            head_repo: String::new(),
         };
         let open: HashMap<_, _> = [
             pr("acme/widgets", 42),
@@ -770,6 +902,73 @@ mod tests {
             shown,
             [42, 43, 44, 45],
             "7 it only looked at or found already open, 9 it opened but is merged"
+        );
+        std::fs::remove_dir_all(projects).unwrap();
+    }
+
+    #[test]
+    fn an_agent_shows_the_open_pull_requests_of_the_branches_it_pushed() {
+        let projects = std::env::temp_dir().join(format!("claudo-pushed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&projects);
+        std::fs::create_dir_all(projects.join("-src-alpha")).unwrap();
+        let call = |id: &str, command: &str| {
+            serde_json::json!({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": id, "name": "Bash", "input": {"command": command}}
+            ]}})
+            .to_string()
+        };
+        let result = |id: &str, output: &str| {
+            serde_json::json!({"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": id, "content": output, "is_error": false}
+            ]}})
+            .to_string()
+        };
+        let transcript = [
+            call(
+                "a",
+                "git push -u origin HEAD 2>&1 | tail -2 && gh pr create -R acme/widgets --draft --title 'fix(x): y' --head fix/wobble",
+            ),
+            result(
+                "a",
+                " * [new branch]      HEAD -> fix/wobble\nbranch 'fix/wobble' set up to track 'origin/fix/wobble'.\npull request create failed: HTTP 502: 502 Bad Gateway",
+            ),
+            call("b", "git push -q origin +topic:spin"),
+            result("b", ""),
+            call("c", "git push"),
+            result("c", "To github.com:acme/gadgets.git\n   1a2b..3c4d  dev -> dev"),
+            call("d", "git push origin main"),
+            result("d", ""),
+        ]
+        .join("\n")
+            + "\n";
+        std::fs::write(projects.join("-src-alpha/s1.jsonl"), transcript).unwrap();
+        let pr = |repo: &str, number: u64, head: &str| PullRequest {
+            checks: None,
+            url: format!("https://github.com/{repo}/pull/{number}"),
+            number,
+            title: "Fix".into(),
+            repo: repo.into(),
+            draft: false,
+            head: head.into(),
+            head_repo: repo.into(),
+        };
+        let open: HashMap<_, _> = [
+            pr("acme/widgets", 50, "fix/wobble"),
+            pr("acme/widgets", 51, "spin"),
+            pr("acme/gadgets", 52, "dev"),
+            pr("acme/widgets", 53, "dev"),
+            pr("acme/widgets", 54, "main"),
+            pr("acme/widgets", 55, "other"),
+        ]
+        .into_iter()
+        .map(|pr| (pr.url.clone(), pr))
+        .collect();
+        let (nodes, _) = Transcripts::default().scan(&projects, SystemTime::now(), &open);
+        let shown: Vec<_> = nodes[0].prs.iter().map(|pr| pr.number).collect();
+        assert_eq!(
+            shown,
+            [52, 50, 51],
+            "53's dev went to another repository, 54's main is every repository's, 55 it never pushed"
         );
         std::fs::remove_dir_all(projects).unwrap();
     }
@@ -904,37 +1103,48 @@ mod tests {
 
     #[test]
     fn only_a_command_that_runs_gh_pr_create_opens_one() {
-        assert!(runs_pr_create("gh pr create --fill"));
-        assert!(runs_pr_create(
-            "cd ../alpha && git push -u origin HEAD && gh pr create --draft"
+        assert!(runs("gh pr create --fill", "gh pr create"));
+        assert!(runs(
+            "cd ../alpha && git push -u origin HEAD && gh pr create --draft",
+            "gh pr create"
         ));
-        assert!(runs_pr_create(
-            "PR_BODY_FREEFORM=1 gh pr create --body-file b.md"
+        assert!(runs(
+            "PR_BODY_FREEFORM=1 gh pr create --body-file b.md",
+            "gh pr create"
         ));
-        assert!(runs_pr_create("git push\ngh pr create"));
-        assert!(!runs_pr_create(
-            r#"grep -c "gh pr create" transcript.jsonl"#
+        assert!(runs("git push\ngh pr create", "gh pr create"));
+        assert!(!runs(
+            r#"grep -c "gh pr create" transcript.jsonl"#,
+            "gh pr create"
         ));
-        assert!(!runs_pr_create(
-            "python3 -c 'if \"gh pr create\" in line: pass'"
+        assert!(!runs(
+            "python3 -c 'if \"gh pr create\" in line: pass'",
+            "gh pr create"
         ));
-        assert!(!runs_pr_create("echo gh pr creates"));
-        assert!(!runs_pr_create(
-            "cat <<'BODY'\ngh pr create --fill\nhttps://github.com/acme/widgets/pull/42\nBODY"
+        assert!(!runs("echo gh pr creates", "gh pr create"));
+        assert!(!runs(
+            "cat <<'BODY'\ngh pr create --fill\nhttps://github.com/acme/widgets/pull/42\nBODY",
+            "gh pr create"
         ));
-        assert!(runs_pr_create(
-            "cat > b.md <<-EOF\n\tgh pr create\n\tEOF\ngh pr create --body-file b.md"
+        assert!(runs(
+            "cat > b.md <<-EOF\n\tgh pr create\n\tEOF\ngh pr create --body-file b.md",
+            "gh pr create"
         ));
-        assert!(!runs_pr_create("python3 -c '\ngh pr create\n'"));
-        assert!(runs_pr_create("echo \"it's \\\"done\\\"\"; gh pr create"));
-        assert!(!runs_pr_create(
-            "printf '%s\\n' https://github.com/acme/widgets/pull/42 # ; gh pr create --fill"
+        assert!(!runs("python3 -c '\ngh pr create\n'", "gh pr create"));
+        assert!(runs(
+            "echo \"it's \\\"done\\\"\"; gh pr create",
+            "gh pr create"
         ));
-        assert!(runs_pr_create("echo a#b; gh pr create"));
-        assert!(runs_pr_create(
-            "url=\"$(gh pr create --fill)\"; echo \"$url\""
+        assert!(!runs(
+            "printf '%s\\n' https://github.com/acme/widgets/pull/42 # ; gh pr create --fill",
+            "gh pr create"
         ));
-        assert!(runs_pr_create("echo \"`gh pr create`\""));
-        assert!(!runs_pr_create("echo \"$(echo 'gh pr create')\""));
+        assert!(runs("echo a#b; gh pr create", "gh pr create"));
+        assert!(runs(
+            "url=\"$(gh pr create --fill)\"; echo \"$url\"",
+            "gh pr create"
+        ));
+        assert!(runs("echo \"`gh pr create`\"", "gh pr create"));
+        assert!(!runs("echo \"$(echo 'gh pr create')\"", "gh pr create"));
     }
 }
