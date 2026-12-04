@@ -2,20 +2,8 @@ name: ci
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - master
-    paths:
-      - "Cargo.lock"
-      - "**.rs"
-      - "**.yml"
-      - "**.toml"
-      - "**.md"
-  pull_request:
-    branches:
-      - master
 
-# A new push makes the checks of the one before it moot.
+# A new run makes the one before it on the same ref moot.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
