@@ -146,7 +146,9 @@ fn model_weeks(response: &Value) -> Vec<ModelWeek> {
 
 fn usage_answer(response: &Value) -> Option<Quota> {
     // Logged out, the CLI answers `"rate_limits": null`.
-    let limits = response.get("rate_limits").filter(|limits| limits.is_object())?;
+    let limits = response
+        .get("rate_limits")
+        .filter(|limits| limits.is_object())?;
     // Percents here, where a turn's `rate_limit_event` gives fractions.
     let window = |key: &str| {
         let window = limits.get(key)?;
