@@ -1115,6 +1115,8 @@ mod app {
         ToggleFinished(ConversationId),
         /// Send `/compact` in a conversation.
         Compact(ConversationId),
+        /// Bill a conversation's turns to the plan's API credits, or back to the subscription.
+        ApiCredits(ConversationId, bool),
         /// Move the `/` menu's highlight this many rows.
         MenuStep(ConversationId, i32),
         /// Put a command from the `/` menu in the draft, the highlighted one when `at` is
@@ -2978,6 +2980,7 @@ mod app {
             }));
             menu.extend([
                 menu_item("Rename", Message::StartRename(id(), TitleAt::Sidebar)),
+                api_credits_item(id(), c.overrides.api_credits),
                 if c.archived {
                     menu_item("Unarchive", Message::Archive(id(), false))
                 } else {
@@ -3333,6 +3336,10 @@ mod app {
                 "Compact conversation",
                 Message::Compact(id.clone()),
             ));
+            menu.push(api_credits_item(
+                id.clone(),
+                info.is_some_and(|c| c.overrides.api_credits),
+            ));
             menu.extend(self.other_windows(w).into_iter().map(|(other, name)| {
                 menu_item(
                     format!("Move to {name}"),
@@ -3589,6 +3596,16 @@ mod app {
                     small(model).into(),
                 ]
                 .into_iter()
+                .chain(self.info(id).filter(|c| c.overrides.api_credits).map(|_| {
+                    widget::tooltip(
+                        widget::text(if compact { "API" } else { "API credits" })
+                            .size(12.0 * self.zoom)
+                            .class(dim()),
+                        widget::text("Turns bill the plan's monthly API credits"),
+                        widget::tooltip::Position::Top,
+                    )
+                    .into()
+                }))
                 .chain(
                     self.info(id)
                         .and_then(|c| context_ring::ring(&c.context, 18.0 * self.zoom)),
@@ -4007,6 +4024,13 @@ mod app {
         menu::Tree::from(Element::from(
             menu::menu_button(vec![widget::text(label.into()).into()]).on_press(message),
         ))
+    }
+
+    fn api_credits_item(id: ConversationId, on: bool) -> menu::Tree<Message> {
+        match on {
+            true => menu_item("Bill to subscription", Message::ApiCredits(id, false)),
+            false => menu_item("Bill to API credits", Message::ApiCredits(id, true)),
+        }
     }
 
     /// A window's color, as a bar beside a conversation in the sidebar or a dot in the
@@ -5185,6 +5209,7 @@ mod app {
                         self.submit(id, "/compact".to_string());
                     }
                 }
+                Message::ApiCredits(id, on) => self.set_override(id, |o| o.api_credits = on),
                 Message::MenuStep(id, step) => {
                     let count = self
                         .views

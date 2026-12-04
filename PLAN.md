@@ -7,7 +7,7 @@ Status: M0 to M5 and M3b implemented; M6 (polish) in progress. COSMIC is the pri
 - **Directory:** `claude-native-client/`.
 - **First frontend:** egui (also unlocks the web client). libcosmic later.
 - **Permission posture:** **prompt-per-tool-call by default**, with a toggle to **auto mode** (pre-approve tools) per conversation / globally.
-- **No API-key fallback.** Subscription-via-CLI is the only engine. Keeps the project single-purpose.
+- **No direct API engine.** The CLI is the only engine. A conversation may bill its plan's monthly API credits by giving that `claude -p` the user's own key.
 - **Distribution:** a **public GitHub repo**; people build from source and each logs in with **their own** Claude subscription.
 - **Conversation cwd:** **dedicated per-conversation data dir by default**, with an optional "attach to a project folder" mode.
 - **Subprocess model:** **one long-lived process per conversation** (bidirectional stream-json), closed after 30 minutes idle and respawned with `--resume`. Started as spawn-per-turn.

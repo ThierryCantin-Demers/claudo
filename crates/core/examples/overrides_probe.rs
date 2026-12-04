@@ -47,6 +47,7 @@ fn main() {
             model: Some("claude-sonnet-5-5".to_string()),
             effort: Some(Effort::High),
             profile: Some(Profile::FullAuto),
+            api_credits: false,
         },
     });
     backend.handle(Command::ListConversations);

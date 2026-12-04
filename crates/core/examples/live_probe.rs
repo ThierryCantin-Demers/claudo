@@ -22,6 +22,7 @@ fn main() {
         profile: Profile::Safe,
         model: Some("haiku".to_string()),
         effort: effort.map(str::to_owned),
+        api_credits: false,
     };
     let mut failed = false;
     let mut check = |ok: bool, what: &str| {

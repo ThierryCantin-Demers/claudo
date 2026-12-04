@@ -25,6 +25,7 @@ fn main() {
         profile: Profile::Safe,
         model: None,
         effort: None,
+        api_credits: false,
     };
     let name = store.title_for(&id, prompt).expect("the new conversation");
     let mut session = Session::spawn(config, None, &name, None).expect("spawn claude");

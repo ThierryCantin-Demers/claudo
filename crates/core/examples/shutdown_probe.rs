@@ -16,6 +16,7 @@ fn main() {
         profile: Profile::Safe,
         model: Some("haiku".to_string()),
         effort: None,
+        api_credits: false,
     };
     let mut failed = false;
     let mut check = |ok: bool, what: &str| {

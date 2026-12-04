@@ -793,7 +793,7 @@ impl Agents {
             effort,
             attachments,
         } = &message;
-        let (cwd, session_id, borrowed, name, always) = {
+        let (cwd, session_id, borrowed, name, always, api_credits) = {
             let mut store = self.store.lock().unwrap();
             // A message to an archived conversation means it is in use again.
             store.set_archived(conversation_id, false);
@@ -812,6 +812,7 @@ impl Agents {
                 meta.borrowed(),
                 name,
                 meta.always_allowed.clone(),
+                meta.overrides.api_credits,
             )
         };
         self.emit(conversations_event(&self.store));
@@ -821,6 +822,7 @@ impl Agents {
             profile: *profile,
             model: (!model.trim().is_empty()).then(|| model.clone()),
             effort: effort.cli().map(str::to_owned),
+            api_credits,
         };
         let resume = session_id.as_deref().map(|session_id| Resume {
             session_id,

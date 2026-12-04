@@ -457,6 +457,7 @@ fn snapshots() {
         model: Some("haiku".to_string()),
         effort: Some(claudo_protocol::Effort::High),
         profile: None,
+        api_credits: false,
     };
     Harness::new(app).snapshot("custom-settings");
 

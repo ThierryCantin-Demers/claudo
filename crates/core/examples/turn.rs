@@ -36,6 +36,7 @@ fn turn(
         profile,
         model: None,
         effort: None,
+        api_credits: false,
     };
     let mut session = Session::spawn(
         config,

@@ -313,6 +313,9 @@ pub struct SessionConfig {
     pub profile: Profile,
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// Bill to the API credits of the key `api_key` reads, rather than the subscription.
+    #[serde(default)]
+    pub api_credits: bool,
 }
 
 /// What a turn is sent: the user's text and the files that go with it.
@@ -619,6 +622,28 @@ const ASK_RULES: [&str; 4] = [
     "mcp__github__create_issue",
 ];
 
+/// The key in `$XDG_CONFIG_HOME/claudo/api-key`, from the Console organisation the plan's
+/// monthly API credits go to.
+fn api_key() -> io::Result<String> {
+    let path = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
+        .map(|dir| dir.join("claudo/api-key"))
+        .ok_or_else(|| io::Error::other("no config folder for the API key"))?;
+    let missing = || {
+        io::Error::other(format!(
+            "this conversation bills API credits, but {} holds no API key",
+            path.display()
+        ))
+    };
+    let key = std::fs::read_to_string(&path).map_err(|_| missing())?;
+    let key = key.trim();
+    match key.is_empty() {
+        true => Err(missing()),
+        false => Ok(key.to_string()),
+    }
+}
+
 impl Session {
     /// `name` is how other agents find this one (`ListAgents`) and address it.
     pub fn spawn(
@@ -697,6 +722,12 @@ impl Session {
         if let Some(debug) = debug {
             cmd.arg("--debug-file").arg(debug);
         }
+        // `-p` with a key is billed as Agent SDK usage, which the plan's monthly API credits
+        // cover. A key in claudo's own environment would bill every conversation.
+        match config.api_credits {
+            true => cmd.env("ANTHROPIC_API_KEY", api_key()?),
+            false => cmd.env_remove("ANTHROPIC_API_KEY"),
+        };
 
         let mut child = cmd.spawn()?;
         let idle = held.map(|Held { mut lock, idle }| {

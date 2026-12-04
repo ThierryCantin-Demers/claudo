@@ -29,6 +29,7 @@ fn before(cwd: &std::path::Path, marker: &std::path::Path) {
         profile: Profile::FullAuto,
         model: Some("haiku".to_string()),
         effort: None,
+        api_credits: false,
     };
     let prompt = format!(
         "Run this exact bash command with the Bash tool, not in the background, then reply \

@@ -21,7 +21,10 @@ Do not break these without discussing it first.
    Breaking this makes the wasm build pull process and filesystem code.
 3. **All CLI specifics stay in `core/src/engine/cli.rs`.** Flag names and `stream-json`
    shapes are the fragile part; isolate them so a CLI change touches one file.
-4. **No API key path.** Subscription via CLI is the only engine, by deliberate choice.
+4. **The CLI is the only engine.** There is no direct API path. A conversation set to bill
+   API credits runs the same `claude -p` with `ANTHROPIC_API_KEY` from
+   `$XDG_CONFIG_HOME/claudo/api-key`, which a Max, Ultra or Team plan's monthly API credits
+   cover as Agent SDK usage; every other process has the variable removed.
 
 ## Commands
 

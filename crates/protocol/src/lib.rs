@@ -484,6 +484,10 @@ pub struct Overrides {
     pub effort: Option<Effort>,
     #[serde(default)]
     pub profile: Option<Profile>,
+    /// Bill turns to the monthly API credits of the key in `$XDG_CONFIG_HOME/claudo/api-key`
+    /// rather than to the subscription. Settings have no counterpart.
+    #[serde(default)]
+    pub api_credits: bool,
 }
 
 impl Overrides {
