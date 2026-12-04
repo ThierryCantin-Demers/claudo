@@ -3603,7 +3603,7 @@ mod app {
                             .class(dim()),
                         widget::text(
                             "Turns bill the Console organisation of claudo's API key: \
-                                     its monthly credits, then any it bought",
+                                     its monthly credits first, then as its billing settings say",
                         ),
                         widget::tooltip::Position::Top,
                     )

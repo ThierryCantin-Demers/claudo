@@ -630,11 +630,18 @@ const ASK_RULES: [&str; 4] = [
 /// The key in `$XDG_CONFIG_HOME/claudo/api-key`, from the Console organisation the plan's
 /// monthly API credits go to.
 fn api_key() -> io::Result<String> {
-    // A gateway would receive the personal Console key.
-    if std::env::var_os("ANTHROPIC_BASE_URL").is_some_and(|url| !url.is_empty()) {
-        return Err(io::Error::other(
-            "ANTHROPIC_BASE_URL is set, so API credits would send claudo's key elsewhere",
-        ));
+    // A gateway would receive the personal Console key, and a cloud provider outranks it.
+    for elsewhere in [
+        "ANTHROPIC_BASE_URL",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY",
+    ] {
+        if std::env::var_os(elsewhere).is_some_and(|value| !value.is_empty()) {
+            return Err(io::Error::other(format!(
+                "{elsewhere} is set, so this conversation cannot bill API credits"
+            )));
+        }
     }
     let path = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
