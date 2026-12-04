@@ -34,6 +34,7 @@ fn claude_version() -> Option<String> {
 
 fn auth_status() -> AuthStatus {
     let Ok(out) = Command::new(claude_bin())
+        .env_remove(crate::engine::cli::API_KEY_VAR)
         .args(["auth", "status", "--json"])
         .output()
     else {

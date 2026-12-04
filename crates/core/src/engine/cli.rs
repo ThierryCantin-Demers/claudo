@@ -28,11 +28,16 @@ use uuid::Uuid;
 
 use crate::claude_bin;
 
+/// Set only for a conversation billed to API credits; a probe or any other agent bills the
+/// subscription whatever claudo inherited.
+pub(crate) const API_KEY_VAR: &str = "ANTHROPIC_API_KEY";
+
 /// The answer to one control request, from a short-lived process: no turn, no tokens.
 fn ask(request: Value) -> io::Result<Value> {
     let subtype = request["subtype"].as_str().unwrap_or_default().to_string();
     let mut child = Command::new(claude_bin())
         .current_dir(std::env::temp_dir())
+        .env_remove(API_KEY_VAR)
         .arg("-p")
         .args(["--input-format", "stream-json"])
         .args(["--output-format", "stream-json"])
@@ -625,8 +630,15 @@ const ASK_RULES: [&str; 4] = [
 /// The key in `$XDG_CONFIG_HOME/claudo/api-key`, from the Console organisation the plan's
 /// monthly API credits go to.
 fn api_key() -> io::Result<String> {
+    // A gateway would receive the personal Console key.
+    if std::env::var_os("ANTHROPIC_BASE_URL").is_some_and(|url| !url.is_empty()) {
+        return Err(io::Error::other(
+            "ANTHROPIC_BASE_URL is set, so API credits would send claudo's key elsewhere",
+        ));
+    }
     let path = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
         .map(|dir| dir.join("claudo/api-key"))
         .ok_or_else(|| io::Error::other("no config folder for the API key"))?;
@@ -725,8 +737,8 @@ impl Session {
         // `-p` with a key is billed as Agent SDK usage, which the plan's monthly API credits
         // cover. A key in claudo's own environment would bill every conversation.
         match config.api_credits {
-            true => cmd.env("ANTHROPIC_API_KEY", api_key()?),
-            false => cmd.env_remove("ANTHROPIC_API_KEY"),
+            true => cmd.env(API_KEY_VAR, api_key()?),
+            false => cmd.env_remove(API_KEY_VAR),
         };
 
         let mut child = cmd.spawn()?;

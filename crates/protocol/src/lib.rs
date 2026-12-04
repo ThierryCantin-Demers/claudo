@@ -484,8 +484,8 @@ pub struct Overrides {
     pub effort: Option<Effort>,
     #[serde(default)]
     pub profile: Option<Profile>,
-    /// Bill turns to the monthly API credits of the key in `$XDG_CONFIG_HOME/claudo/api-key`
-    /// rather than to the subscription. Settings have no counterpart.
+    /// Bill turns to the Console organisation of the key in `$XDG_CONFIG_HOME/claudo/api-key`
+    /// rather than to the subscription. Only `SetApiCredits` changes it.
     #[serde(default)]
     pub api_credits: bool,
 }
@@ -746,9 +746,14 @@ pub enum Command {
         id: ConversationId,
         before: usize,
     },
+    /// Every field but `api_credits`, which a client that predates it would clear.
     SetOverrides {
         id: ConversationId,
         overrides: Overrides,
+    },
+    SetApiCredits {
+        id: ConversationId,
+        on: bool,
     },
     /// Delete a conversation, its scratch folder and its Claude Code transcript, stopping
     /// its agent first.

@@ -361,7 +361,17 @@ impl Store {
 
     pub fn set_overrides(&mut self, id: &str, overrides: Overrides) {
         if let Some(c) = self.get_mut(id) {
-            c.overrides = overrides;
+            c.overrides = Overrides {
+                api_credits: c.overrides.api_credits,
+                ..overrides
+            };
+        }
+        self.save();
+    }
+
+    pub fn set_api_credits(&mut self, id: &str, on: bool) {
+        if let Some(c) = self.get_mut(id) {
+            c.overrides.api_credits = on;
         }
         self.save();
     }

@@ -1227,10 +1227,7 @@ impl ClaudoApp {
         if !self.overrides.is_empty() {
             ui.add_space(4.0);
             if ui.button("Reset to global").clicked() {
-                self.overrides = Overrides {
-                    api_credits: self.overrides.api_credits,
-                    ..Overrides::default()
-                };
+                self.overrides = Overrides::default();
                 changed = true;
             }
         }

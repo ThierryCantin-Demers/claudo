@@ -506,6 +506,11 @@ impl Backend {
                 self.emit(conversations_event(&self.store));
             }
 
+            Command::SetApiCredits { id, on } => {
+                self.store.lock().unwrap().set_api_credits(&id, on);
+                self.emit(conversations_event(&self.store));
+            }
+
             Command::SendMessage {
                 conversation_id,
                 text,

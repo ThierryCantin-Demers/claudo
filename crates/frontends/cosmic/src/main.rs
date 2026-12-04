@@ -3601,7 +3601,10 @@ mod app {
                         widget::text(if compact { "API" } else { "API credits" })
                             .size(12.0 * self.zoom)
                             .class(dim()),
-                        widget::text("Turns bill the plan's monthly API credits"),
+                        widget::text(
+                            "Turns bill the Console organisation of claudo's API key: \
+                                     its monthly credits, then any it bought",
+                        ),
                         widget::tooltip::Position::Top,
                     )
                     .into()
@@ -5209,7 +5212,12 @@ mod app {
                         self.submit(id, "/compact".to_string());
                     }
                 }
-                Message::ApiCredits(id, on) => self.set_override(id, |o| o.api_credits = on),
+                Message::ApiCredits(id, on) => {
+                    if let Some(info) = self.conversations.iter_mut().find(|c| c.id == id) {
+                        info.overrides.api_credits = on;
+                    }
+                    self.cmd(Command::SetApiCredits { id, on });
+                }
                 Message::MenuStep(id, step) => {
                     let count = self
                         .views
