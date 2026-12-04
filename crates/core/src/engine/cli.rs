@@ -145,7 +145,8 @@ fn model_weeks(response: &Value) -> Vec<ModelWeek> {
 }
 
 fn usage_answer(response: &Value) -> Option<Quota> {
-    let limits = response.get("rate_limits")?;
+    // Logged out, the CLI answers `"rate_limits": null`.
+    let limits = response.get("rate_limits").filter(|limits| limits.is_object())?;
     // Percents here, where a turn's `rate_limit_event` gives fractions.
     let window = |key: &str| {
         let window = limits.get(key)?;
@@ -2764,6 +2765,12 @@ mod tests {
         let quota = usage_answer(&response).unwrap();
         assert_eq!(quota.five_hour.unwrap().used, 0.07);
         assert_eq!(quota.measured_at, unix_seconds("2026-11-04T16:30:22Z"));
+    }
+
+    #[test]
+    fn a_logged_out_usage_answer_is_no_quota() {
+        let response = json!({ "rate_limits_available": false, "rate_limits": null });
+        assert!(usage_answer(&response).is_none());
     }
 
     #[test]
