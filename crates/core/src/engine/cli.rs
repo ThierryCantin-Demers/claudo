@@ -651,16 +651,20 @@ fn api_key() -> io::Result<String> {
         .ok_or_else(|| io::Error::other("no config folder for the API key"))?;
     let missing = || {
         io::Error::other(format!(
-            "this conversation bills API credits, but {} holds no API key",
+            "this conversation bills API credits, but {} holds no API key \
+             (one from the Console, starting with sk-ant-)",
             path.display()
         ))
     };
-    let key = std::fs::read_to_string(&path).map_err(|_| missing())?;
-    let key = key.trim();
-    match key.is_empty() {
-        true => Err(missing()),
-        false => Ok(key.to_string()),
-    }
+    let file = std::fs::read_to_string(&path).map_err(|_| missing())?;
+    key_in(&file).map(str::to_owned).ok_or_else(missing)
+}
+
+/// The key in a file holding it alone or as a shell assignment, such as
+/// `ANTHROPIC_API_KEY="sk-ant-..."`.
+fn key_in(file: &str) -> Option<&str> {
+    file.split(|c: char| c.is_whitespace() || matches!(c, '=' | '"' | '\''))
+        .find(|word| word.starts_with("sk-ant-"))
 }
 
 impl Session {
@@ -2805,6 +2809,19 @@ mod tests {
         assert_eq!(end.background.status, TaskStatus::Completed);
         assert_eq!(end.summary, "It ended");
         assert!(task_notification("please read <task-notification> docs").is_none());
+    }
+
+    #[test]
+    fn a_key_is_found_alone_or_assigned() {
+        for file in [
+            "sk-ant-api03-x\n",
+            "ANTHROPIC_API_KEY=sk-ant-api03-x",
+            "export ANTHROPIC_API_KEY='sk-ant-api03-x'",
+            "set -x ANTHROPIC_API_KEY \"sk-ant-api03-x\"",
+        ] {
+            assert_eq!(key_in(file), Some("sk-ant-api03-x"), "{file}");
+        }
+        assert_eq!(key_in("ANTHROPIC_API_KEY=\n"), None);
     }
 
     #[test]
